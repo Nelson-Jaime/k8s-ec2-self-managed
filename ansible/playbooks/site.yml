@@ -1,0 +1,33 @@
+---
+- name: Apply common configuration to all nodes
+  hosts: control_plane_init:control_plane_join:workers
+  become: true
+  roles:
+    - common
+    - containerd
+    - kubernetes
+
+- name: Initialize first control plane node
+  hosts: control_plane_init
+  become: true
+  roles:
+    - control-plane-init
+
+- name: Join additional control plane nodes (HA)
+  hosts: control_plane_join
+  become: true
+  serial: 1
+  roles:
+    - control-plane-join
+
+- name: Join worker nodes
+  hosts: workers
+  become: true
+  roles:
+    - worker
+
+- name: Install Calico CNI
+  hosts: control_plane_init
+  become: true
+  roles:
+    - calico

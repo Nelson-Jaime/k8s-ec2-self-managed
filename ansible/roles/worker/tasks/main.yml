@@ -1,0 +1,9 @@
+---
+- name: Check if already joined as worker
+  stat:
+    path: /etc/kubernetes/kubelet.conf
+  register: already_joined
+
+- name: Join cluster as worker
+  command: "{{ worker_join_command }}"
+  when: not already_joined.stat.exists

@@ -1,0 +1,51 @@
+---
+- name: Download Calico operator manifest
+  get_url:
+    url: "https://raw.githubusercontent.com/projectcalico/calico/{{ calico_version }}/manifests/tigera-operator.yaml"
+    dest: /tmp/tigera-operator.yaml
+    mode: "0644"
+
+- name: Apply Calico operator
+  command: kubectl apply --server-side --force-conflicts -f /tmp/tigera-operator.yaml
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: calico_operator
+  changed_when: "'created' in calico_operator.stdout or 'configured' in calico_operator.stdout"
+
+- name: Write Calico custom resources
+  template:
+    src: calico-custom-resources.yaml.j2
+    dest: /tmp/calico-custom-resources.yaml
+
+- name: Wait for tigera-operator Deployment to be ready
+  command: kubectl rollout status deployment/tigera-operator -n tigera-operator --timeout=120s
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: operator_ready
+  retries: 6
+  delay: 10
+  until: operator_ready.rc == 0
+  changed_when: false
+
+- name: Wait for Installation CRD to be available
+  command: kubectl get crd installations.operator.tigera.io
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: crd_check
+  retries: 12
+  delay: 10
+  until: crd_check.rc == 0
+  changed_when: false
+
+- name: Apply Calico custom resources
+  command: kubectl apply -f /tmp/calico-custom-resources.yaml
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: calico_cr
+  changed_when: "'created' in calico_cr.stdout or 'configured' in calico_cr.stdout"
+
+- name: Wait for calico-node DaemonSet to be ready
+  command: kubectl rollout status daemonset/calico-node -n calico-system --timeout=300s
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  changed_when: false

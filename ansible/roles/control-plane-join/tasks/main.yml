@@ -1,0 +1,12 @@
+---
+- name: Check if already joined as control plane
+  stat:
+    path: /etc/kubernetes/admin.conf
+  register: already_joined
+
+- name: Join as additional control plane node
+  command: >
+    {{ worker_join_command }}
+    --control-plane
+    --certificate-key {{ cp_certificate_key }}
+  when: not already_joined.stat.exists
