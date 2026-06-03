@@ -293,18 +293,58 @@ kubectl config use-context <name>
 
 ## Teardown
 
-```bash
-# Destroy a cluster (replace mgmt with staging/prod)
-cd terraform/envs/mgmt
-terraform destroy
+### Destroying an environment
 
-# Destroy bootstrap (after all envs are destroyed)
-# Remove prevent_destroy from bootstrap/main.tf first
+Always run `terraform` commands from the **env directory** — the working directory must contain the `main.tf` with the backend config or Terraform will report no state.
+
+```bash
+export TF_VAR_ssh_public_key="$(cat ~/.ssh/id_ed25519.pub)"
+
+cd terraform/envs/mgmt     # or staging / prod
+terraform init             # reconnects to S3 backend
+terraform destroy -auto-approve
+```
+
+#### Stale lock file
+
+If a previous `apply` or `destroy` was interrupted, Terraform 1.10+ leaves a `.tflock` file in S3 that blocks subsequent operations. Remove it manually before retrying:
+
+```bash
+# Find and remove the stale lock
+aws s3 ls s3://<bucket-name>/ --recursive | grep tflock
+aws s3 rm s3://<bucket-name>/<env>/terraform.tfstate.tflock
+```
+
+Then re-run `terraform destroy`.
+
+#### Verify destruction
+
+```bash
+terraform state list   # should return empty or "No state file was found"
+aws ec2 describe-instances \
+  --filters "Name=tag:Env,Values=mgmt" "Name=instance-state-name,Values=running" \
+  --query 'Reservations[].Instances[].InstanceId'
+```
+
+### Destroying the bootstrap state backend
+
+The S3 bucket and DynamoDB table have `prevent_destroy = true`. Remove the lifecycle block from both resources in `terraform/bootstrap/main.tf` before destroying:
+
+```hcl
+# Remove this block from aws_s3_bucket.tfstate and aws_dynamodb_table.tfstate_lock
+lifecycle {
+  prevent_destroy = true
+}
+```
+
+Then:
+
+```bash
 cd terraform/bootstrap
 terraform destroy
 ```
 
-> **Warning:** `prevent_destroy = true` is set on the S3 bucket and DynamoDB table. Remove the lifecycle block before running `terraform destroy` on bootstrap.
+> **Warning:** Destroying the bootstrap bucket deletes all state files for all environments. Only do this after all environments have been destroyed and their state is no longer needed.
 
 ---
 
